@@ -1,411 +1,632 @@
 package com.mycompany.projetotocadordemusica;
 
-import java.awt.BorderLayout;
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.FlowLayout;
-import java.awt.Font;
-import java.awt.GridLayout;
-import java.awt.Image;
+import javax.swing.*;
+import java.awt.*;
 import java.io.File;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.Locale;
-import java.util.Map;
-import java.util.stream.Stream;
-import javax.swing.BorderFactory;
-import javax.swing.DefaultListCellRenderer;
-import javax.swing.DefaultListModel;
-import javax.swing.ImageIcon;
-import javax.swing.JButton;
-import javax.swing.JFileChooser;
-import javax.swing.JFrame;
-import javax.swing.JLabel;
-import javax.swing.JList;
-import javax.swing.JOptionPane;
-import javax.swing.JPanel;
-import javax.swing.JScrollPane;
-import javax.swing.ListSelectionModel;
-import javax.swing.SwingConstants;
-import javax.swing.SwingUtilities;
-import javax.swing.UIManager;
-import javax.swing.border.EmptyBorder;
-import javax.swing.filechooser.FileNameExtensionFilter;
 
+/*
+ * PLAYIT - central de comando musical.
+ * O JFrame é o prédio; os botões são a equipe tentando manter tudo aberto.
+ */
 public class JanelaPlayIt extends JFrame {
 
-    private static final Color FUNDO = new Color(18, 19, 23);
-    private static final Color PAINEL = new Color(30, 31, 37);
-    private static final Color VINHO = new Color(94, 38, 51);
-    private static final Color TEXTO = new Color(242, 242, 245);
-
-    private final Path pastaMusicas = Path.of(
-            System.getProperty("user.home"), "MusicaPlayIt");
-    private final DefaultListModel<File> modeloMusicas =
-            new DefaultListModel<>();
-    private final JList<File> listaMusicas = new JList<>(modeloMusicas);
-    private final Map<String, File> capasEscolhidas = new HashMap<>();
-
-    private JLabel textoMusicaTocando;
-    private JLabel textoEstado;
-    private JLabel imagemCapa;
+    private JLabel musicaAtual;
+    private JLabel capaMusica;
     private JButton botaoPlayPause;
     private JButton botaoAnterior;
     private JButton botaoProxima;
+    private JButton botaoAdicionar;
+
+    private DefaultListModel<File> modeloMusicas;
+    private JList<File> listaMusicas;
+
     private boolean tocando = false;
 
+    /*
+     * A ordem importa: primeiro criamos os componentes,
+     * depois organizamos a janela e, por último, ligamos os eventos.
+     * Nada de tentar usar uma lista fantasma!
+     */
     public JanelaPlayIt() {
-        super("PlayIt");
-
-        setSize(1050, 640);
-        setMinimumSize(new Dimension(760, 500));
+        setTitle("PlayIt");
+        setSize(1200, 600);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setLocationRelativeTo(null);
 
-        prepararPastaDeMusicas();
-        montarInterface();
-        carregarMusicasDaPasta();
+        criarComponentes();
+        organizarJanela();
+        configurarEventos();
     }
 
-    private void prepararPastaDeMusicas() {
-        try {
-            Files.createDirectories(pastaMusicas);
-        } catch (IOException erro) {
-            JOptionPane.showMessageDialog(
-                    this, "Erro ao criar MusicaPlayIt: " + erro.getMessage());
-        }
-    }
+    // Campos adicionados para a busca, as capas e os ícones.
+    private File pastaMusicas;
+    private File pastaCapas;
+    private File pastaIcones;
+    private File arquivoPreferenciasCapas;
+    private javax.swing.JTextField campoBusca;
+    private JButton botaoEscolherCapa;
+    private JButton botaoLimparBusca;
+    private JLabel contadorMusicas;
+    private JLabel mensagemListaVazia;
+    private JPanel painelConteudoLista;
+    private CardLayout layoutConteudoLista;
+    private java.util.ArrayList<File> todasAsMusicas = new java.util.ArrayList<>();
+    private java.util.Properties capasPorMusica = new java.util.Properties();
+    private ImageIcon capaPadrao;
+    private ImageIcon iconePlay;
+    private ImageIcon iconePause;
+    private ImageIcon imagemCapaAtual;
+    private JPanel painelCapa;
 
-    private void montarInterface() {
-        JPanel raiz = new JPanel(new BorderLayout(14, 14));
-        raiz.setBackground(FUNDO);
-        raiz.setBorder(new EmptyBorder(18, 18, 18, 18));
-        setContentPane(raiz);
+    // FASE 1: criar as peças antes de tentar usar qualquer uma.
+    private void criarComponentes() {
+        musicaAtual = new JLabel("Nenhuma música selecionada");
+        capaMusica = new JLabel("Capa da música", SwingConstants.CENTER);
 
-        raiz.add(criarCabecalho(), BorderLayout.NORTH);
-        raiz.add(criarPainelPrincipal(), BorderLayout.CENTER);
-        raiz.add(criarPainelDeBotoes(), BorderLayout.SOUTH);
-    }
+        botaoPlayPause = new JButton("Play");
+        botaoAnterior = new JButton("Anterior");
+        botaoProxima = new JButton("Próxima");
+        botaoAdicionar = new JButton("Adicionar música");
+        botaoEscolherCapa = new JButton("Escolher capa");
+        botaoLimparBusca = new JButton("Limpar busca");
+        campoBusca = new javax.swing.JTextField();
+        contadorMusicas = new JLabel("0 músicas");
 
-    private JPanel criarCabecalho() {
-        JPanel cabecalho = new JPanel(new BorderLayout());
-        cabecalho.setOpaque(false);
+        pastaMusicas = new File(System.getProperty("user.home"), "MusicaPlayIt");
+        File pastaOneDrive = obterPastaOneDrive();
+        pastaCapas = new File(pastaOneDrive, "CapaMusicaPlayIt");
+        pastaIcones = new File(pastaOneDrive, "PlayPausePlayIt");
+        arquivoPreferenciasCapas = new File(pastaCapas, "capas.properties");
+        pastaMusicas.mkdirs();
+        pastaCapas.mkdirs();
+        copiarCapaPadraoParaPasta();
 
-        JLabel nome = new JLabel("♫  PLAYIT");
-        nome.setForeground(TEXTO);
-        nome.setFont(new Font("Segoe UI", Font.BOLD, 27));
-
-        JButton adicionar = criarBotao("＋  Adicionar músicas");
-        adicionar.addActionListener(evento -> adicionarMusicas());
-
-        cabecalho.add(nome, BorderLayout.WEST);
-        cabecalho.add(adicionar, BorderLayout.EAST);
-        return cabecalho;
-    }
-
-    private JPanel criarPainelPrincipal() {
-        JPanel principal = new JPanel(new GridLayout(1, 2, 16, 0));
-        principal.setOpaque(false);
-        principal.add(criarPainelDaCapa());
-        principal.add(criarPainelDaLista());
-        return principal;
-    }
-
-    private JPanel criarPainelDaCapa() {
-        JPanel painel = criarCartao();
-        painel.setLayout(new BorderLayout(10, 12));
-
-        JLabel titulo = new JLabel("TOCANDO AGORA");
-        titulo.setForeground(TEXTO);
-        titulo.setFont(new Font("Segoe UI", Font.BOLD, 13));
-        painel.add(titulo, BorderLayout.NORTH);
-
-        imagemCapa = new JLabel("♫", SwingConstants.CENTER);
-        imagemCapa.setOpaque(true);
-        imagemCapa.setBackground(new Color(40, 41, 48));
-        imagemCapa.setForeground(VINHO);
-        imagemCapa.setFont(new Font("Segoe UI Symbol", Font.PLAIN, 100));
-        imagemCapa.setBorder(BorderFactory.createLineBorder(new Color(55, 56, 64)));
-        painel.add(imagemCapa, BorderLayout.CENTER);
-
-        textoMusicaTocando = new JLabel("Nenhuma música selecionada");
-        textoMusicaTocando.setForeground(TEXTO);
-        textoMusicaTocando.setFont(new Font("Segoe UI", Font.BOLD, 17));
-
-        textoEstado = new JLabel("Adicione uma faixa à sua biblioteca");
-        textoEstado.setForeground(new Color(173, 174, 183));
-        textoEstado.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-
-        JPanel informacoes = new JPanel(new GridLayout(2, 1, 0, 5));
-        informacoes.setOpaque(false);
-        informacoes.add(textoMusicaTocando);
-        informacoes.add(textoEstado);
-
-        JButton escolherCapa = criarBotao("▧  Escolher capa");
-        escolherCapa.addActionListener(evento -> escolherCapa());
-
-        JPanel rodape = new JPanel(new BorderLayout(8, 0));
-        rodape.setOpaque(false);
-        rodape.add(informacoes, BorderLayout.CENTER);
-        rodape.add(escolherCapa, BorderLayout.SOUTH);
-        painel.add(rodape, BorderLayout.SOUTH);
-        return painel;
-    }
-
-    private JPanel criarPainelDaLista() {
-        JPanel painel = criarCartao();
-        painel.setLayout(new BorderLayout(8, 10));
-
-        JLabel titulo = new JLabel("☷  MINHA BIBLIOTECA");
-        titulo.setForeground(TEXTO);
-        titulo.setFont(new Font("Segoe UI", Font.BOLD, 14));
-        painel.add(titulo, BorderLayout.NORTH);
-
-        listaMusicas.setBackground(PAINEL);
-        listaMusicas.setForeground(TEXTO);
+        modeloMusicas = new DefaultListModel<>();
+        listaMusicas = new JList<>(modeloMusicas);
         listaMusicas.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        listaMusicas.setSelectionBackground(new Color(77, 39, 50));
-        listaMusicas.setFixedCellHeight(42);
-        listaMusicas.setCellRenderer(new RenderizadorDeMusicas());
-        listaMusicas.addListSelectionListener(evento -> {
-            if (!evento.getValueIsAdjusting()) {
-                atualizarFaixaSelecionada();
+
+        capaPadrao = carregarCapaPadrao();
+        imagemCapaAtual = capaPadrao;
+        capaMusica.setIcon(capaPadrao);
+        capaMusica.setText("");
+
+        carregarCapasSalvas();
+        carregarMusicasDaPasta();
+        carregarIconesPlayPause();
+        atualizarBotaoPlayPause();
+    }
+
+    private File obterPastaOneDrive() {
+        String caminho = System.getenv("OneDrive");
+        if (caminho == null || caminho.trim().isEmpty()) {
+            caminho = System.getenv("OneDriveConsumer");
+        }
+        if (caminho == null || caminho.trim().isEmpty()) {
+            caminho = System.getenv("OneDriveCommercial");
+        }
+        if (caminho != null && !caminho.trim().isEmpty()) {
+            File raizEncontrada = new File(caminho);
+            if (new File(raizEncontrada, "CapaMusicaPlayIt").isDirectory()
+                    || new File(raizEncontrada, "PlayPausePlayIt").isDirectory()) {
+                return raizEncontrada;
+            }
+        }
+        return new File(System.getProperty("user.home"), "OneDrive");
+    }
+
+    // FASE 2: cada componente ganha seu lugar na janela.
+    private void organizarJanela() {
+        setLayout(new BorderLayout(8, 8));
+
+        JPanel painelSuperior = new JPanel(new BorderLayout());
+        painelSuperior.add(musicaAtual, BorderLayout.CENTER);
+        painelSuperior.add(contadorMusicas, BorderLayout.EAST);
+
+        painelCapa = new JPanel(new BorderLayout());
+        capaMusica.setHorizontalAlignment(SwingConstants.CENTER);
+        painelCapa.add(capaMusica, BorderLayout.CENTER);
+        painelCapa.add(botaoEscolherCapa, BorderLayout.SOUTH);
+        painelCapa.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                ajustarCapaAoPainel();
             }
         });
-        listaMusicas.addMouseListener(new java.awt.event.MouseAdapter() {
+
+        JPanel painelBusca = new JPanel(new BorderLayout(6, 0));
+        painelBusca.add(new JLabel("Pesquisar música:"), BorderLayout.WEST);
+        painelBusca.add(campoBusca, BorderLayout.CENTER);
+        painelBusca.add(botaoLimparBusca, BorderLayout.EAST);
+
+        JPanel painelLista = new JPanel(new BorderLayout(0, 6));
+        painelLista.add(painelBusca, BorderLayout.NORTH);
+        layoutConteudoLista = new CardLayout();
+        painelConteudoLista = new JPanel(layoutConteudoLista);
+        painelConteudoLista.add(new JScrollPane(listaMusicas), "lista");
+
+        JPanel painelVazio = new JPanel(new GridBagLayout());
+        JPanel mensagemVazia = new JPanel(new GridLayout(0, 1, 0, 10));
+        mensagemListaVazia = new JLabel("Sua lista de músicas está vazia.", SwingConstants.CENTER);
+        JButton botaoAdicionarVazio = new JButton("Adicionar a primeira música");
+        botaoAdicionarVazio.addActionListener(e -> adicionarMusica());
+        mensagemVazia.add(mensagemListaVazia);
+        mensagemVazia.add(new JLabel("Escolha um arquivo de áudio para começar.",
+                SwingConstants.CENTER));
+        mensagemVazia.add(botaoAdicionarVazio);
+        painelVazio.add(mensagemVazia);
+        painelConteudoLista.add(painelVazio, "vazio");
+        painelLista.add(painelConteudoLista, BorderLayout.CENTER);
+
+        JSplitPane painelCentral = new JSplitPane(
+                JSplitPane.HORIZONTAL_SPLIT, painelCapa, painelLista);
+        painelCentral.setResizeWeight(0.38);
+        painelCentral.setContinuousLayout(true);
+        painelCentral.setOneTouchExpandable(true);
+
+        JPanel painelBotoes = new JPanel(new FlowLayout());
+        painelBotoes.add(botaoAnterior);
+        painelBotoes.add(botaoPlayPause);
+        painelBotoes.add(botaoProxima);
+        painelBotoes.add(botaoAdicionar);
+
+        add(painelSuperior, BorderLayout.NORTH);
+        add(painelCentral, BorderLayout.CENTER);
+        add(painelBotoes, BorderLayout.SOUTH);
+        atualizarEstadoLista();
+    }
+
+    /*
+     * FASE 3: os cliques começam a fazer alguma coisa.
+     * Até aqui, os botões eram praticamente enfeites de escritório.
+     *
+     * ◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢
+     * ◤   AVISO: NÚCLEO DA JVM QUENTE   ◢
+     * ◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢                                                                               67
+     *
+     *       (o_O)       [ MONITORANDO CLIQUES ]
+     *      /|___|\      [ CPU: "EU NÃO PEDI ISSO" ]
+     *       /   \       [ SWING NA FILA DE EVENTOS ]
+     *
+     * Diagnóstico: o botão foi clicado 47 vezes.
+     * O usuário afirma que foi "só uma vez".
+     */
+    private void configurarEventos() {
+        botaoPlayPause.addActionListener(e -> {
+            if (listaMusicas.isSelectionEmpty()) {
+                musicaAtual.setText("Selecione uma música primeiro");
+                return;
+            }
+
+            tocando = !tocando;
+            atualizarBotaoPlayPause();
+
+            // TODO: conectar os métodos de áudio.
+            // Por enquanto o botão só finge que é DJ. O som ainda não chegou.
+            // TODO: conecte aqui os métodos de tocar e pausar do código de áudio.
+        });
+
+        botaoAdicionar.addActionListener(e -> adicionarMusica());
+        botaoEscolherCapa.addActionListener(e -> escolherCapa());
+        botaoLimparBusca.addActionListener(e -> {
+            campoBusca.setText("");
+            filtrarMusicas();
+        });
+
+        listaMusicas.setCellRenderer(new DefaultListCellRenderer() {
             @Override
-            public void mouseClicked(java.awt.event.MouseEvent evento) {
-                if (evento.getClickCount() == 2) {
-                    alternarPlayPause();
+            public Component getListCellRendererComponent(JList<?> lista, Object valor,
+                    int indice, boolean selecionado, boolean foco) {
+                JLabel rotulo = (JLabel) super.getListCellRendererComponent(
+                        lista, valor, indice, selecionado, foco);
+                if (valor instanceof File) {
+                    rotulo.setText(((File) valor).getName());
+                }
+                return rotulo;
+            }
+        });
+
+        listaMusicas.addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting()) {
+                File selecionada = listaMusicas.getSelectedValue();
+                if (selecionada != null) {
+                    musicaAtual.setText(selecionada.getName());
+                    mostrarCapaDaMusica(selecionada);
                 }
             }
         });
 
-        JScrollPane rolagem = new JScrollPane(listaMusicas);
-        rolagem.setBorder(BorderFactory.createLineBorder(new Color(50, 51, 58)));
-        rolagem.getViewport().setBackground(PAINEL);
-        painel.add(rolagem, BorderLayout.CENTER);
+        listaMusicas.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (e.getClickCount() == 2 && listaMusicas.getSelectedValue() != null) {
+                    tocando = true;
+                    atualizarBotaoPlayPause();
+                    // TODO: inicie aqui a reprodução ao dar dois cliques na música.
+                }
+            }
+        });
 
-        JLabel dica = new JLabel("A lista começa vazia; adicione seus arquivos.");
-        dica.setForeground(new Color(165, 166, 174));
-        dica.setFont(new Font("Segoe UI", Font.PLAIN, 11));
-        painel.add(dica, BorderLayout.SOUTH);
-        return painel;
+        capaMusica.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                escolherCapa();
+            }
+        });
+
+        campoBusca.addKeyListener(new java.awt.event.KeyAdapter() {
+            @Override
+            public void keyReleased(java.awt.event.KeyEvent e) {
+                filtrarMusicas();
+            }
+        });
+
+        botaoProxima.addActionListener(e -> selecionarMusica(-1));
+        botaoAnterior.addActionListener(e -> selecionarMusica(1));
     }
 
-    private JPanel criarPainelDeBotoes() {
-        JPanel botoes = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0));
-        botoes.setOpaque(false);
+    // O seletor pergunta qual arquivo merece entrar na festa.
+    private void adicionarMusica() {
+        JFileChooser seletor = new JFileChooser(pastaMusicas);
+        seletor.setDialogTitle("Escolha uma música");
+        seletor.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter(
+                "Arquivos de música", "mp3", "wav", "ogg"));
 
-        botaoAnterior = criarBotao("|◀  Anterior");
-        botaoPlayPause = criarBotao("▶  Play");
-        botaoProxima = criarBotao("Próxima  ▶|");
-
-        botaoAnterior.addActionListener(evento -> mudarFaixa(-1));
-        botaoPlayPause.addActionListener(evento -> alternarPlayPause());
-        botaoProxima.addActionListener(evento -> mudarFaixa(1));
-
-        botoes.add(botaoAnterior);
-        botoes.add(botaoPlayPause);
-        botoes.add(botaoProxima);
-        return botoes;
-    }
-
-    private JPanel criarCartao() {
-        JPanel painel = new JPanel();
-        painel.setBackground(PAINEL);
-        painel.setBorder(new EmptyBorder(16, 16, 16, 16));
-        return painel;
-    }
-
-    private JButton criarBotao(String nome) {
-        JButton botao = new JButton(nome);
-        botao.setForeground(TEXTO);
-        botao.setBackground(VINHO);
-        botao.setFont(new Font("Segoe UI", Font.BOLD, 12));
-        botao.setFocusPainted(false);
-        botao.setBorder(BorderFactory.createEmptyBorder(10, 13, 10, 13));
-        return botao;
-    }
-
-    private void adicionarMusicas() {
-        JFileChooser seletor = new JFileChooser();
-        seletor.setMultiSelectionEnabled(true);
-        seletor.setFileFilter(new FileNameExtensionFilter(
-                "Arquivos WAV ou MP3", "wav", "mp3"));
-
-        int resultado = seletor.showOpenDialog(this);
-        if (resultado != JFileChooser.APPROVE_OPTION) {
+        if (seletor.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
             return;
         }
 
-        for (File arquivo : seletor.getSelectedFiles()) {
-            copiarMusicaParaBiblioteca(arquivo);
-        }
-        carregarMusicasDaPasta();
-    }
-
-    private void copiarMusicaParaBiblioteca(File arquivo) {
-        Path origem = arquivo.toPath().toAbsolutePath().normalize();
-        Path destino = pastaMusicas.resolve(arquivo.getName());
-
-        if (!ehArquivoDeAudio(origem)) {
+        File escolhida = seletor.getSelectedFile();
+        if (!ehArquivoDeMusica(escolhida)) {
+            JOptionPane.showMessageDialog(this,
+                    "Escolha um arquivo MP3, WAV ou OGG.");
             return;
         }
 
         try {
-            if (!origem.equals(destino) && !Files.exists(destino)) {
-                Files.copy(origem, destino, StandardCopyOption.COPY_ATTRIBUTES);
+            File musicaSalva = copiarMusicaParaPasta(escolhida);
+            if (!todasAsMusicas.contains(musicaSalva)) {
+                todasAsMusicas.add(musicaSalva);
             }
-        } catch (IOException erro) {
+            filtrarMusicas();
+            listaMusicas.setSelectedValue(musicaSalva, true);
+        } catch (java.io.IOException erro) {
             JOptionPane.showMessageDialog(this,
-                    "Não consegui copiar o arquivo: " + erro.getMessage());
+                    "Não foi possível adicionar a música: " + erro.getMessage());
         }
+    }
+
+    private File copiarMusicaParaPasta(File escolhida) throws java.io.IOException {
+        java.nio.file.Path origem = escolhida.toPath().toAbsolutePath().normalize();
+        java.nio.file.Path destinoPasta = pastaMusicas.toPath().toAbsolutePath().normalize();
+
+        if (origem.getParent().equals(destinoPasta)) {
+            return escolhida;
+        }
+
+        String nome = escolhida.getName();
+        int ponto = nome.lastIndexOf('.');
+        String base = ponto > 0 ? nome.substring(0, ponto) : nome;
+        String extensao = ponto > 0 ? nome.substring(ponto) : "";
+        java.nio.file.Path destino = destinoPasta.resolve(nome);
+        int numero = 2;
+
+        while (java.nio.file.Files.exists(destino)) {
+            destino = destinoPasta.resolve(base + " (" + numero + ")" + extensao);
+            numero++;
+        }
+
+        java.nio.file.Files.copy(origem, destino);
+        return destino.toFile();
     }
 
     private void carregarMusicasDaPasta() {
+        File[] arquivos = pastaMusicas.listFiles();
+        if (arquivos == null) {
+            return;
+        }
+
+        for (File arquivo : arquivos) {
+            if (arquivo.isFile() && ehArquivoDeMusica(arquivo)) {
+                todasAsMusicas.add(arquivo);
+                modeloMusicas.addElement(arquivo);
+            }
+        }
+    }
+
+    private boolean ehArquivoDeMusica(File arquivo) {
+        String nome = arquivo.getName().toLowerCase();
+        return nome.endsWith(".mp3")
+                || nome.endsWith(".wav")
+                || nome.endsWith(".ogg");
+    }
+
+    // Busca em tempo real: achou, fica; não achou, sai do radar.
+    private void filtrarMusicas() {
+        String busca = campoBusca.getText().trim();
         modeloMusicas.clear();
 
-        try (Stream<Path> arquivos = Files.list(pastaMusicas)) {
-            arquivos.filter(Files::isRegularFile)
-                    .filter(this::ehArquivoDeAudio)
-                    .sorted(Comparator.comparing(caminho ->
-                            caminho.getFileName().toString().toLowerCase(Locale.ROOT)))
-                    .forEach(caminho -> modeloMusicas.addElement(caminho.toFile()));
-        } catch (IOException erro) {
-            textoEstado.setText("Não foi possível ler MusicaPlayIt");
-        }
-
-        atualizarBotoes();
-        if (modeloMusicas.isEmpty()) {
-            textoMusicaTocando.setText("Nenhuma música selecionada");
-            textoEstado.setText("Adicione uma faixa à sua biblioteca");
-            mostrarCapaPadrao();
-        }
-    }
-
-    private boolean ehArquivoDeAudio(Path caminho) {
-        String nome = caminho.getFileName().toString().toLowerCase(Locale.ROOT);
-        return nome.endsWith(".wav") || nome.endsWith(".mp3");
-    }
-
-    private void atualizarFaixaSelecionada() {
-        File selecionada = listaMusicas.getSelectedValue();
-        if (selecionada == null) {
-            atualizarBotoes();
-            return;
-        }
-
-        tocando = false;
-        botaoPlayPause.setText("▶  Play");
-        textoMusicaTocando.setText(selecionada.getName());
-        textoEstado.setText("Faixa selecionada");
-        mostrarCapaDaFaixa(selecionada);
-        atualizarBotoes();
-    }
-
-    private void alternarPlayPause() {
-        if (listaMusicas.getSelectedValue() == null) {
-            textoEstado.setText("Selecione uma faixa primeiro");
-            return;
-        }
-
-        tocando = !tocando;
-        botaoPlayPause.setText(tocando ? "Ⅱ  Pause" : "▶  Play");
-        textoEstado.setText(tocando
-                ? "Estado de exemplo: tocando"
-                : "Estado de exemplo: pausado");
-
-        // Próximo passo: conectar este botão a um Clip de áudio WAV.
-    }
-
-    private void mudarFaixa(int direcao) {
-        if (modeloMusicas.isEmpty()) {
-            return;
-        }
-
-        int atual = listaMusicas.getSelectedIndex();
-        int proxima = atual < 0
-                ? 0
-                : Math.floorMod(atual + direcao, modeloMusicas.size());
-
-        listaMusicas.setSelectedIndex(proxima);
-        listaMusicas.ensureIndexIsVisible(proxima);
-    }
-
-    private void escolherCapa() {
-        File musica = listaMusicas.getSelectedValue();
-        if (musica == null) {
-            JOptionPane.showMessageDialog(this,
-                    "Selecione uma faixa antes de escolher a capa.");
-            return;
-        }
-
-        JFileChooser seletor = new JFileChooser();
-        seletor.setFileFilter(new FileNameExtensionFilter(
-                "Imagens PNG, JPG ou GIF", "png", "jpg", "jpeg", "gif"));
-
-        if (seletor.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
-            capasEscolhidas.put(musica.getAbsolutePath(), seletor.getSelectedFile());
-            mostrarCapaDaFaixa(musica);
-        }
-    }
-
-    private void mostrarCapaDaFaixa(File musica) {
-        File capa = capasEscolhidas.get(musica.getAbsolutePath());
-        if (capa == null || !capa.isFile()) {
-            mostrarCapaPadrao();
-            return;
-        }
-
-        ImageIcon original = new ImageIcon(capa.getAbsolutePath());
-        Image imagem = original.getImage().getScaledInstance(
-                300, 300, Image.SCALE_SMOOTH);
-        imagemCapa.setText("");
-        imagemCapa.setIcon(new ImageIcon(imagem));
-    }
-
-    private void mostrarCapaPadrao() {
-        imagemCapa.setIcon(null);
-        imagemCapa.setText("♫");
-    }
-
-    private void atualizarBotoes() {
-        boolean temMusicas = !modeloMusicas.isEmpty();
-        botaoAnterior.setEnabled(temMusicas);
-        botaoProxima.setEnabled(temMusicas);
-        botaoPlayPause.setEnabled(listaMusicas.getSelectedValue() != null);
-    }
-
-    private static class RenderizadorDeMusicas extends DefaultListCellRenderer {
-        @Override
-        public java.awt.Component getListCellRendererComponent(
-                JList<?> lista, Object valor, int indice,
-                boolean selecionada, boolean foco) {
-            super.getListCellRendererComponent(
-                    lista, valor, indice, selecionada, foco);
-
-            if (valor instanceof File arquivo) {
-                setText("  ♫    " + arquivo.getName());
+        for (File musica : todasAsMusicas) {
+            if (musica.getName().contains(busca)) {
+                modeloMusicas.addElement(musica);
             }
-            setBorder(BorderFactory.createEmptyBorder(7, 8, 7, 8));
-            return this;
+        }
+        atualizarEstadoLista();
+    }
+
+    private void atualizarEstadoLista() {
+        if (contadorMusicas != null && modeloMusicas != null) {
+            contadorMusicas.setText(modeloMusicas.size() + " de "
+                    + todasAsMusicas.size() + " músicas");
+        }
+
+        if (painelConteudoLista == null || modeloMusicas == null) {
+            return;
+        }
+
+        if (modeloMusicas.isEmpty()) {
+            if (mensagemListaVazia != null) {
+                if (todasAsMusicas.isEmpty()) {
+                    mensagemListaVazia.setText("Sua lista de músicas está vazia.");
+                } else {
+                    mensagemListaVazia.setText("Nenhuma música corresponde à busca.");
+                }
+            }
+            layoutConteudoLista.show(painelConteudoLista, "vazio");
+        } else {
+            layoutConteudoLista.show(painelConteudoLista, "lista");
         }
     }
 
-    public static void main(String[] args) {
-        try {
-            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-        } catch (Exception erro) {
-            // O tema padrão do Swing continua disponível.
+    private void selecionarMusica(int direcao) {
+        if (modeloMusicas.isEmpty()) {
+            return;
         }
 
+        int indice = listaMusicas.getSelectedIndex();
+        if (indice == -1) {
+            indice = 0;
+        } else {
+            indice = (indice + direcao + modeloMusicas.size())
+                    % modeloMusicas.size();
+        }
+
+        listaMusicas.setSelectedIndex(indice);
+        listaMusicas.ensureIndexIsVisible(indice);
+    }
+
+    // Cada música pode ter sua identidade visual. RG musical, basicamente.
+    private void escolherCapa() {
+        File musicaSelecionada = listaMusicas.getSelectedValue();
+        if (musicaSelecionada == null) {
+            JOptionPane.showMessageDialog(this,
+                    "Selecione uma música antes de escolher a capa.");
+            return;
+        }
+
+        JFileChooser seletor = new JFileChooser(pastaCapas);
+        seletor.setDialogTitle("Escolha uma capa para esta música");
+        seletor.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter(
+                "Imagens", "png", "jpg", "jpeg", "gif"));
+
+        if (seletor.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+
+        File capaEscolhida = seletor.getSelectedFile();
+        capasPorMusica.setProperty(
+                musicaSelecionada.getAbsolutePath(), capaEscolhida.getAbsolutePath());
+        salvarCapas();
+        mostrarCapaDaMusica(musicaSelecionada);
+    }
+
+    private void carregarCapasSalvas() {
+        if (!arquivoPreferenciasCapas.isFile()) {
+            return;
+        }
+
+        try (java.io.FileInputStream entrada
+                = new java.io.FileInputStream(arquivoPreferenciasCapas)) {
+            capasPorMusica.load(entrada);
+        } catch (java.io.IOException erro) {
+            JOptionPane.showMessageDialog(this,
+                    "Não foi possível carregar as capas salvas.");
+        }
+    }
+
+    // Salvando as capas para o próximo início. Memória de peixe? Aqui não.
+    private void salvarCapas() {
+        java.util.Properties arquivoParaSalvar = new java.util.Properties();
+
+        for (String musica : capasPorMusica.stringPropertyNames()) {
+            arquivoParaSalvar.setProperty(musica, capasPorMusica.getProperty(musica));
+        }
+
+        try (java.io.FileOutputStream saida
+                = new java.io.FileOutputStream(arquivoPreferenciasCapas)) {
+            arquivoParaSalvar.store(saida, "Capas personalizadas do PlayIt");
+        } catch (java.io.IOException erro) {
+            JOptionPane.showMessageDialog(this,
+                    "Não foi possível salvar a capa escolhida.");
+        }
+    }
+
+    /*
+     *          (o___o)     [ ENCONTREI 47 BUGS ]
+     *         (  - -  )    [ RELATÓRIO EM ANDAMENTO ]
+     *         /|  _  |\
+     *        / | (_) | \
+     *
+     * Bug 1: a capa não carregou.
+     * Bug 2: era só o caminho errado.
+     * Bugs 3 a 47: a equipe ainda está investigando.
+     */
+    private void mostrarCapaDaMusica(File musica) {
+        String caminho = capasPorMusica.getProperty(musica.getAbsolutePath());
+        if (caminho == null) {
+            imagemCapaAtual = capaPadrao;
+            ajustarCapaAoPainel();
+            return;
+        }
+
+        File arquivoCapa = new File(caminho);
+        if (arquivoCapa.isFile()) {
+            imagemCapaAtual = new ImageIcon(arquivoCapa.getAbsolutePath());
+        } else {
+            imagemCapaAtual = capaPadrao;
+        }
+        ajustarCapaAoPainel();
+    }
+
+    private void ajustarCapaAoPainel() {
+        if (painelCapa == null || imagemCapaAtual == null) {
+            return;
+        }
+
+        int largura = Math.max(1, painelCapa.getWidth() - 24);
+        int altura = Math.max(1, painelCapa.getHeight() - 70);
+        int lado = Math.max(1, Math.min(largura, altura));
+        Image imagem = imagemCapaAtual.getImage().getScaledInstance(
+                lado, lado, Image.SCALE_SMOOTH);
+        capaMusica.setIcon(new ImageIcon(imagem));
+    }
+
+    /*
+     *          (o_o)       [ DOCKER DESTRUÍDO ]
+     *         /     \      [ NÃO ERA PRA TER SUBIDO ]
+     *        //| | |\\
+     *       /  | | |  \
+     *
+     * O ícone Play foi localizado.
+     * O ícone Pause está em reunião com a infraestrutura.
+     */
+    private void carregarIconesPlayPause() {
+        // Seus arquivos se chamam play.png.png e pause.png.png.
+        File arquivoPlay = procurarImagem(pastaIcones, "play.png");
+        File arquivoPause = procurarImagem(pastaIcones, "pause.png");
+
+        // Também aceita nomes mais descritivos, caso você os renomeie.
+        if (arquivoPlay == null) {
+            arquivoPlay = procurarImagem(pastaIcones, "PlayPausePlayItPlay");
+        }
+        if (arquivoPause == null) {
+            arquivoPause = procurarImagem(pastaIcones, "PlayPausePlayItPause");
+        }
+
+        iconePlay = carregarIconePlayPause(arquivoPlay, "/Play.png", true);
+        iconePause = carregarIconePlayPause(arquivoPause, "/Pause.png", false);
+    }
+
+    private void atualizarBotaoPlayPause() {
+        if (tocando) {
+            botaoPlayPause.setText("Pause");
+            botaoPlayPause.setIcon(iconePause);
+        } else {
+            botaoPlayPause.setText("Play");
+            botaoPlayPause.setIcon(iconePlay);
+        }
+    }
+
+    private ImageIcon carregarIconePlayPause(File arquivo, String recurso,
+            boolean iconeDePlay) {
+        java.net.URL imagemDoProjeto = getClass().getResource(recurso);
+        if (imagemDoProjeto != null) {
+            Image imagem = new ImageIcon(imagemDoProjeto).getImage()
+                    .getScaledInstance(42, 42, Image.SCALE_SMOOTH);
+            return new ImageIcon(imagem);
+        }
+
+        if (arquivo != null) {
+            return criarIconeRedimensionado(arquivo, 42, 42);
+        }
+
+        return criarIconePlayPause(iconeDePlay);
+    }
+
+    private File procurarImagem(File pasta, String nomeSemExtensao) {
+        String[] extensoes = {"png", "jpg", "jpeg", "gif"};
+        for (String extensao : extensoes) {
+            File imagem = new File(pasta,
+                    nomeSemExtensao + "." + extensao);
+            if (imagem.isFile()) {
+                return imagem;
+            }
+        }
+        return null;
+    }
+
+    private ImageIcon criarIconeRedimensionado(File arquivo, int largura, int altura) {
+        Image imagem = new ImageIcon(arquivo.getAbsolutePath())
+                .getImage().getScaledInstance(largura, altura, Image.SCALE_SMOOTH);
+        return new ImageIcon(imagem);
+    }
+
+    /*
+     *       ,___,
+     *      [ O.O ]      [ REVISÃO DE CAPAS ]
+     *      /)___(\      [ OLHANDO O CAMINHO DO ARQUIVO ]
+     
+     * A coruja perguntou se a imagem existe.
+     * O arquivo respondeu: "depende de onde voce me procura".
+     */
+    private void copiarCapaPadraoParaPasta() {
+        File destino = new File(pastaCapas, "CapaPadraoPlayIt.png");
+        if (destino.isFile()) {
+            return;
+        }
+
+        try (java.io.InputStream imagem
+                = getClass().getResourceAsStream("/CapaPadraoPlayIt.png")) {
+            if (imagem != null) {
+                java.nio.file.Files.copy(imagem, destino.toPath());
+            }
+        } catch (java.io.IOException erro) {
+            JOptionPane.showMessageDialog(this,
+                    "Não foi possível copiar a capa padrão para a pasta de capas.");
+        }
+    }
+
+    private ImageIcon carregarCapaPadrao() {
+        File imagemNaPasta = new File(pastaCapas, "CapaPadraoPlayIt.png");
+        if (imagemNaPasta.isFile()) {
+            return new ImageIcon(imagemNaPasta.getAbsolutePath());
+        }
+
+        java.net.URL imagemDoProjeto = getClass().getResource("/CapaPadraoPlayIt.png");
+        if (imagemDoProjeto != null) {
+            return new ImageIcon(imagemDoProjeto);
+        }
+
+        return new ImageIcon();
+    }
+
+    private ImageIcon criarIconePlayPause(boolean iconeDePlay) {
+        java.awt.image.BufferedImage imagem = new java.awt.image.BufferedImage(
+                36, 36, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        Graphics2D desenho = imagem.createGraphics();
+        desenho.setColor(Color.BLACK);
+
+        if (iconeDePlay) {
+            int[] x = {10, 28, 10};
+            int[] y = {6, 18, 30};
+            desenho.fillPolygon(x, y, 3);
+        } else {
+            desenho.fillRect(9, 7, 7, 22);
+            desenho.fillRect(20, 7, 7, 22);
+        }
+
+        desenho.dispose();
+        return new ImageIcon(imagem);
+    }
+
+    /*
+     * PONTO DE PARTIDA:
+     * A JVM chama o main e a interface nasce na fila de eventos do Swing.
+     * Sem atropelar a EventQueue, por favor.
+     */
+    public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
             JanelaPlayIt janela = new JanelaPlayIt();
+            janela.setExtendedState(JFrame.MAXIMIZED_BOTH);
             janela.setVisible(true);
         });
     }
