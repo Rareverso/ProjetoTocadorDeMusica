@@ -10,13 +10,16 @@ public class LogIn {
     @Autowired
     private UsuarioRepository repo;
 
-    public void executar(String perfilDigitado, String senhaDigitada) {
+    public boolean executar(String perfilDigitado, String senhaDigitada) {
         Optional<Usuario> resultado = repo.findByPerfil(perfilDigitado);
 
         if (resultado.isPresent() && resultado.get().getSenha().equals(senhaDigitada)) {
+            
             System.out.println("Log in Executado!");
+            return true;
         } else {
             System.out.println("ERRO: Usuário ou senha incorretos.");
+            return false;
         }
     }
 }
