@@ -1,0 +1,28 @@
+# Java e Maven
+/target/
+*.class
+*.log
+hs_err_pid*
+
+# IntelliJ, NetBeans e VS Code
+.idea/
+*.iml
+/out/
+/nbproject/private/
+/nbactions*.xml
+/nb-configuration.xml
+.vscode/
+
+# Configuração local e banco de dados
+/application.properties
+.env
+.env.local
+/banco-dados/
+*.mv.db
+*.trace.db
+
+# Arquivos do sistema
+*:Zone.Identifier
+Thumbs.db
+Desktop.ini
+.DS_Store
