@@ -156,7 +156,7 @@ public class JanelaPlayIt extends JFrame {
     }
 
     private File obterPastaPadrao() {
-        return new File(System.getProperty("user.home"), "MusicasPlayIt");
+        return BibliotecaLocal.pastaPadrao().toFile();
     }
 
     private void perguntarDownloadBiblioteca() {
@@ -623,7 +623,8 @@ public class JanelaPlayIt extends JFrame {
             // Envia para o banco apenas as musicas que ainda nao vieram dele, evitando duplicacao.
             List<File> novasParaEnviar = new ArrayList<>();
             for (File arquivo : arquivosMusicais) {
-                if (!nomesBaixadosDoBanco.contains(arquivo.getName())) {
+                if (!nomesBaixadosDoBanco.contains(arquivo.getName())
+                        && !BibliotecaLocal.ehFaixaDeExemplo(arquivo.toPath())) {
                     novasParaEnviar.add(arquivo);
                 }
             }
